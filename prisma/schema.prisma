@@ -1,0 +1,482 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Get a free hosted Postgres database in seconds: `npx create-db`
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../src/generated"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ==================== RESTAURANT & SETUP ====================
+
+model Restaurant {
+  id              String   @id @default(cuid())
+  name            String
+  description     String?
+  phoneNumber     String
+  email           String   @unique
+  address         String
+  city            String
+  state           String
+  pincode         String
+  country         String
+  timezone        String   @default("UTC")
+  currency        String   @default("USD")
+  logoUrl         String?
+  ownerName       String
+  ownerEmail      String   @unique
+  ownerPhone      String
+  licenseNumber   String?
+  gstin           String?
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  // Relations
+  sections        RestaurantSection[]
+  users           User[]
+  menuCategories  MenuCategory[]
+  menuItems       MenuItem[]
+  customers       Customer[]
+  tables          RestaurantTable[]
+  orders          Order[]
+  reservations    Reservation[]
+  bills           Bill[]
+  payments        Payment[]
+  kotHistory      KOTHistory[]
+  offlineSync     OfflineSync[]
+
+  @@index([email])
+  @@index([ownerEmail])
+}
+
+// ==================== USERS & ROLES ====================
+
+enum UserRole {
+  OWNER
+  MANAGER
+  WAITER
+  KITCHEN_STAFF
+}
+
+model User {
+  id            String   @id @default(cuid())
+  restaurantId  String
+  email         String
+  password      String
+  firstName     String
+  lastName      String
+  role          UserRole
+  phoneNumber   String?
+  isActive      Boolean  @default(true)
+  lastLogin     DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // Relations
+  restaurant    Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+
+  @@unique([restaurantId, email])
+  @@index([restaurantId])
+  @@index([email])
+}
+
+// ==================== RESTAURANT SECTIONS & TABLES ====================
+
+model RestaurantSection {
+  id            String   @id @default(cuid())
+  restaurantId  String
+  name          String
+  description   String?
+  sortOrder     Int      @default(0)
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // Relations
+  restaurant    Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  tables        RestaurantTable[]
+
+  @@unique([restaurantId, name])
+  @@index([restaurantId])
+}
+
+enum TableStatus {
+  VACANT
+  OCCUPIED
+  RESERVED
+  BROKEN
+}
+
+model RestaurantTable {
+  id            String   @id @default(cuid())
+  restaurantId  String
+  sectionId     String
+  tableNumber   Int
+  seatingCapacity Int
+  status        TableStatus @default(VACANT)
+  notes         String?
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // Relations
+  restaurant    Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  section       RestaurantSection @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  orders        Order[]
+  reservations  Reservation[]
+
+  @@unique([restaurantId, sectionId, tableNumber])
+  @@index([restaurantId])
+  @@index([sectionId])
+  @@index([status])
+}
+
+// ==================== MENU MANAGEMENT ====================
+
+model MenuCategory {
+  id            String   @id @default(cuid())
+  restaurantId  String
+  name          String
+  description   String?
+  icon          String?
+  sortOrder     Int      @default(0)
+  parentId      String?  // For two-level categorization
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // Relations
+  restaurant    Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  parent        MenuCategory? @relation("CategoryHierarchy", fields: [parentId], references: [id], onDelete: Cascade)
+  children      MenuCategory[] @relation("CategoryHierarchy")
+  items         MenuItem[]
+
+  @@unique([restaurantId, name, parentId])
+  @@index([restaurantId])
+  @@index([parentId])
+}
+
+model MenuItem {
+  id              String   @id @default(cuid())
+  restaurantId    String
+  categoryId      String
+  code            String   // For easy search/reference
+  name            String
+  description     String?
+  price           Float
+  image           String?
+  isVegetarian    Boolean  @default(false)
+  isSpicy         Boolean  @default(false)
+  preparationTime Int      @default(0) // in minutes
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  // Relations
+  restaurant      Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  category        MenuCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  variations      MenuItemVariation[]
+  orderItems      OrderItem[]
+
+  @@unique([restaurantId, code])
+  @@index([restaurantId])
+  @@index([categoryId])
+}
+
+model MenuItemVariation {
+  id              String   @id @default(cuid())
+  menuItemId      String
+  name            String   // e.g., "Butter", "Oil", "Ghee"
+  additionalPrice Float    @default(0)
+  sortOrder       Int      @default(0)
+  createdAt       DateTime @default(now())
+
+  // Relations
+  menuItem        MenuItem @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+  orderItemVariations OrderItemVariation[]
+
+  @@unique([menuItemId, name])
+  @@index([menuItemId])
+}
+
+// ==================== CUSTOMERS ====================
+
+model Customer {
+  id            String   @id @default(cuid())
+  restaurantId  String
+  mobileNumber  String   // Unique key per restaurant
+  name          String?
+  email         String?
+  address       String?
+  age           Int?
+  notes         String?
+  totalOrders   Int      @default(0)
+  totalSpent    Float    @default(0)
+  lastOrderAt   DateTime?
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // Relations
+  restaurant    Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  orders        Order[]
+
+  @@unique([restaurantId, mobileNumber])
+  @@index([restaurantId])
+  @@index([mobileNumber])
+}
+
+// ==================== ORDER MANAGEMENT ====================
+
+enum OrderType {
+  DINE_IN
+  TAKEAWAY
+  DELIVERY
+}
+
+enum OrderStatus {
+  DRAFT
+  PLACED
+  CONFIRMED
+  KITCHEN_PROCESSING
+  READY
+  SERVED
+  COMPLETED
+  CANCELLED
+}
+
+enum OrderPaymentStatus {
+  UNPAID
+  PAID
+  PARTIAL
+  REFUNDED
+}
+
+model Order {
+  id                String   @id @default(cuid())
+  restaurantId      String
+  orderId           String   // Human-readable order number
+  type              OrderType
+  status            OrderStatus @default(DRAFT)
+  paymentStatus     OrderPaymentStatus @default(UNPAID)
+  tableId           String?  // Only for DINE_IN
+  customerId        String?  // For TAKEAWAY/DELIVERY
+  customerName      String?
+  customerMobile    String?
+  customerAddress   String?  // For DELIVERY
+  specialInstructions String?
+  kotPrinted        Boolean  @default(false)
+  kotPrintedAt      DateTime?
+  totalAmount       Float    @default(0)
+  discountAmount    Float    @default(0)
+  taxAmount         Float    @default(2)
+  finalAmount       Float    @default(0)
+  notes             String?
+  startedAt         DateTime @default(now())
+  completedAt       DateTime?
+  
+  // Auto-save tracking fields
+  lastAutoSavedAt   DateTime?    // Timestamp of last auto-save
+  autoSavedItems    Json?        // Snapshot of items in DRAFT state
+  
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  // Relations
+  restaurant        Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  table             RestaurantTable? @relation(fields: [tableId], references: [id], onDelete: SetNull)
+  customer          Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  items             OrderItem[]
+  bills             Bill[]
+  payments          Payment[]
+  kotHistory        KOTHistory[]
+  offlineSync       OfflineSync[]
+
+  @@unique([restaurantId, orderId])
+  @@index([restaurantId])
+  @@index([tableId])
+  @@index([customerId])
+  @@index([status])
+  @@index([createdAt])
+}
+
+model OrderItem {
+  id                String   @id @default(cuid())
+  orderId           String
+  menuItemId        String
+  quantity          Int
+  basePrice         Float
+  specialInstructions String?
+  notes             String?
+  status            String   @default("PENDING") // PENDING, COOKING, READY, SERVED
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  // Relations
+  order             Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  menuItem          MenuItem @relation(fields: [menuItemId], references: [id], onDelete: Restrict)
+  variations        OrderItemVariation[]
+
+  @@index([orderId])
+  @@index([menuItemId])
+}
+
+model OrderItemVariation {
+  id                String   @id @default(cuid())
+  orderItemId       String
+  variationId       String
+  selectedValue     String
+
+  // Relations
+  orderItem         OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  variation         MenuItemVariation @relation(fields: [variationId], references: [id], onDelete: Restrict)
+
+  @@index([orderItemId])
+  @@index([variationId])
+}
+
+// ==================== BILLING & PAYMENTS ====================
+
+model Bill {
+  id                String   @id @default(cuid())
+  restaurantId      String
+  orderId           String
+  billNumber        String
+  subtotal          Float
+  discountAmount    Float    @default(0)
+  discountPercentage Float?
+  taxAmount         Float
+  totalAmount       Float
+  paymentStatus     OrderPaymentStatus @default(UNPAID)
+  paidAmount        Float    @default(0)
+  remarks           String?
+  issuedAt          DateTime @default(now())
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  // Relations
+  restaurant        Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  order             Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  payments          Payment[]
+
+  @@unique([restaurantId, billNumber])
+  @@index([restaurantId])
+  @@index([orderId])
+  @@index([paymentStatus])
+}
+
+enum PaymentMode {
+  CASH
+  CARD
+  UPI
+  ONLINE
+}
+
+model Payment {
+  id                String   @id @default(cuid())
+  restaurantId      String
+  orderId           String
+  billId            String
+  amount            Float
+  mode              PaymentMode
+  transactionRef    String?
+  notes             String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  // Relations
+  restaurant        Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  order             Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  bill              Bill @relation(fields: [billId], references: [id], onDelete: Cascade)
+
+  @@index([restaurantId])
+  @@index([orderId])
+  @@index([billId])
+  @@index([createdAt])
+}
+
+// ==================== KITCHEN OPERATIONS ====================
+
+model KOTHistory {
+  id                String   @id @default(cuid())
+  restaurantId      String
+  orderId           String
+  kotNumber         String
+  itemsJson         String   // JSON array of order items
+  printedAt         DateTime @default(now())
+  printedBy         String?
+  notes             String?
+  createdAt         DateTime @default(now())
+
+  // Relations
+  restaurant        Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  order             Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([restaurantId])
+  @@index([orderId])
+  @@index([printedAt])
+}
+
+// ==================== RESERVATIONS ====================
+
+enum ReservationStatus {
+  PENDING
+  CONFIRMED
+  CHECKED_IN
+  COMPLETED
+  CANCELLED
+}
+
+model Reservation {
+  id                String   @id @default(cuid())
+  restaurantId      String
+  tableId           String?
+  sectionId         String?
+  customerName      String
+  customerEmail     String?
+  customerMobile    String
+  numberOfGuests    Int
+  reservationDate   DateTime
+  reservationTime   DateTime
+  duration          Int      @default(120) // in minutes
+  notes             String?
+  status            ReservationStatus @default(PENDING)
+  isCustomizable    Boolean  @default(true) // Can restaurant customize reservations
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  // Relations
+  restaurant        Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  table             RestaurantTable? @relation(fields: [tableId], references: [id], onDelete: SetNull)
+
+  @@index([restaurantId])
+  @@index([status])
+  @@index([reservationDate])
+}
+
+// ==================== OFFLINE SYNC ====================
+
+model OfflineSync {
+  id                String   @id @default(cuid())
+  restaurantId      String
+  orderId           String
+  action            String   // CREATE, UPDATE, DELETE
+  dataJson          String   // JSON data of the action
+  synced            Boolean  @default(false)
+  syncedAt          DateTime?
+  createdAt         DateTime @default(now())
+
+  // Relations
+  restaurant        Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  order             Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([restaurantId])
+  @@index([synced])
+  @@index([createdAt])
+}
