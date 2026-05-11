@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import axios from "axios";
+import apiClient from "@/lib/utils/apiClient";
 import { MenuCategory, MenuItem } from "@/types";
 
 interface MenuStore {
@@ -45,7 +45,7 @@ export const useMenuStore = create<MenuStore>((set, get) => ({
   fetchCategories: async (restaurantId: string) => {
     set({ loading: true, error: null });
     try {
-      const { data } = await axios.get("/api/menu-categories", {
+      const { data } = await apiClient.get("/api/menu-categories", {
         params: { restaurantId },
       });
       set({ categories: data.data || [], loading: false });
@@ -66,7 +66,7 @@ export const useMenuStore = create<MenuStore>((set, get) => ({
   ) => {
     set({ loading: true, error: null });
     try {
-      const { data } = await axios.post("/api/menu-categories", {
+      const { data } = await apiClient.post("/api/menu-categories", {
         restaurantId,
         name,
         parentId,
@@ -89,7 +89,7 @@ export const useMenuStore = create<MenuStore>((set, get) => ({
   updateCategory: async (categoryId: string, name: string) => {
     set({ loading: true, error: null });
     try {
-      const { data } = await axios.put("/api/menu-categories", {
+      const { data } = await apiClient.put("/api/menu-categories", {
         categoryId,
         name,
       });
@@ -112,7 +112,7 @@ export const useMenuStore = create<MenuStore>((set, get) => ({
   deleteCategory: async (categoryId: string) => {
     set({ loading: true, error: null });
     try {
-      await axios.delete("/api/menu-categories", {
+      await apiClient.delete("/api/menu-categories", {
         data: { categoryId },
       });
       set((state) => ({
@@ -132,7 +132,7 @@ export const useMenuStore = create<MenuStore>((set, get) => ({
     try {
       const params: any = { restaurantId };
       if (categoryId) params.categoryId = categoryId;
-      const { data } = await axios.get("/api/menu-items", { params });
+      const { data } = await apiClient.get("/api/menu-items", { params });
       set({ items: data.data || [], loading: false });
     } catch (error) {
       set({
@@ -149,7 +149,7 @@ export const useMenuStore = create<MenuStore>((set, get) => ({
   ) => {
     set({ loading: true, error: null });
     try {
-      const { data } = await axios.post("/api/menu-items", {
+      const { data } = await apiClient.post("/api/menu-items", {
         restaurantId,
         categoryId,
         ...itemData,
@@ -171,7 +171,7 @@ export const useMenuStore = create<MenuStore>((set, get) => ({
   updateItem: async (itemId: string, itemData: any) => {
     set({ loading: true, error: null });
     try {
-      const { data } = await axios.put("/api/menu-items", {
+      const { data } = await apiClient.put("/api/menu-items", {
         itemId,
         ...itemData,
       });
@@ -192,7 +192,7 @@ export const useMenuStore = create<MenuStore>((set, get) => ({
   deleteItem: async (itemId: string) => {
     set({ loading: true, error: null });
     try {
-      await axios.delete("/api/menu-items", {
+      await apiClient.delete("/api/menu-items", {
         data: { itemId },
       });
       set((state) => ({

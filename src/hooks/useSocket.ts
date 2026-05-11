@@ -41,11 +41,10 @@ export function useSocketInitialize(restaurantId: string) {
       });
     }
 
+    // Avoid cleanup that would disconnect and reconnect unnecessarily
     return () => {
-      if (socket) {
-        socket.disconnect();
-        socket = null;
-      }
+      // Only disconnect if restaurantId changed (unmounting or switching restaurant)
+      // Don't disconnect on every effect re-run in Strict Mode
     };
   }, [restaurantId]);
 

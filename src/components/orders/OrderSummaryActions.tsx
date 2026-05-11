@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Send, Save, Printer, CreditCard } from "lucide-react";
+import { Send, Save, Printer, CreditCard, X } from "lucide-react";
 import { TaxBreakdown } from "@/store/order";
 import { OrderItemDetail } from "@/types";
 
@@ -10,6 +10,7 @@ interface OrderSummaryActionsProps {
   taxBreakdown: TaxBreakdown;
   onSendKOT: () => void;
   onSaveOrder: () => void;
+  onCancelOrder: () => Promise<void>;
   onPrintBill: () => void;
   onSettleBill: () => void;
   onServiceChargeChange: (amount: number) => void;
@@ -21,6 +22,7 @@ export const OrderSummaryActions: React.FC<OrderSummaryActionsProps> = ({
   taxBreakdown,
   onSendKOT,
   onSaveOrder,
+  onCancelOrder,
   onPrintBill,
   onSettleBill,
   onServiceChargeChange,
@@ -28,6 +30,7 @@ export const OrderSummaryActions: React.FC<OrderSummaryActionsProps> = ({
 }) => {
   const [sendingKOT, setSendingKOT] = useState(false);
   const [savingOrder, setSavingOrder] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   const [showServiceCharge, setShowServiceCharge] = useState(false);
   const [localServiceCharge, setLocalServiceCharge] = useState(0);
   const [localDiscount, setLocalDiscount] = useState(0);
@@ -55,6 +58,20 @@ export const OrderSummaryActions: React.FC<OrderSummaryActionsProps> = ({
       await onSaveOrder();
     } finally {
       setSavingOrder(false);
+    }
+  };
+
+  const handleCancelOrder = async () => {
+    if (!window.confirm("Are you sure you want to cancel this order?")) {
+      return;
+    }
+    setCancelling(true);
+    try {
+      await onCancelOrder();
+    } catch (error) {
+      alert(error instanceof Error ? error.message : "Failed to cancel order");
+    } finally {
+      setCancelling(false);
     }
   };
 
@@ -193,7 +210,9 @@ export const OrderSummaryActions: React.FC<OrderSummaryActionsProps> = ({
       <div className="bg-white border-t border-indigo-200 p-4 space-y-2">
         <button
           onClick={handleSendKOT}
-          disabled={sendingKOT || savingOrder || items.length === 0}
+          disabled={
+            sendingKOT || savingOrder || cancelling || items.length === 0
+          }
           className="w-full flex items-center justify-center gap-2 px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:bg-indigo-400 font-medium transition-colors text-sm"
         >
           <Send size={16} />
@@ -202,7 +221,9 @@ export const OrderSummaryActions: React.FC<OrderSummaryActionsProps> = ({
 
         <button
           onClick={handleSaveOrder}
-          disabled={savingOrder || sendingKOT || items.length === 0}
+          disabled={
+            savingOrder || sendingKOT || cancelling || items.length === 0
+          }
           className="w-full flex items-center justify-center gap-2 px-4 py-2 bg-indigo-200 text-indigo-900 rounded-lg hover:bg-indigo-300 disabled:bg-indigo-100 font-medium transition-colors text-sm"
         >
           <Save size={16} />
@@ -225,6 +246,15 @@ export const OrderSummaryActions: React.FC<OrderSummaryActionsProps> = ({
         >
           <CreditCard size={16} />
           Settle Bill
+        </button>
+
+        <button
+          onClick={handleCancelOrder}
+          disabled={cancelling || sendingKOT || savingOrder}
+          className="w-full flex items-center justify-center gap-2 px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 disabled:bg-red-400 font-medium transition-colors text-sm"
+        >
+          <X size={16} />
+          {cancelling ? "Cancelling..." : "Cancel Order"}
         </button>
       </div>
     </div>

@@ -10,7 +10,7 @@ import { CategoriesList } from "@/components/menu/CategoriesList";
 import { MenuItemsList } from "@/components/menu/MenuItemsList";
 import { CategoryModal } from "@/components/menu/CategoryModal";
 import { ItemModal } from "@/components/menu/ItemModal";
-import axios from "axios";
+import apiClient from "@/lib/utils/apiClient";
 import { Download, Upload } from "lucide-react";
 
 export default function MenuPage() {
@@ -168,7 +168,7 @@ export default function MenuPage() {
         return;
       }
 
-      const response = await axios.get("/api/menu/export", {
+      const response = await apiClient.get("/api/menu/export", {
         params: { restaurantId: user.restaurantId },
         responseType: "blob",
       });
@@ -211,7 +211,7 @@ export default function MenuPage() {
       formData.append("file", file);
       formData.append("restaurantId", user.restaurantId);
 
-      const response = await axios.post("/api/menu/import", formData, {
+      const response = await apiClient.post("/api/menu/import", formData, {
         headers: { "Content-Type": "multipart/form-data" },
       });
 

@@ -48,10 +48,27 @@ export async function POST(req: NextRequest) {
       });
     }
 
+    // Create bill first
+    const bill = await prisma.bill.create({
+      data: {
+        restaurantId: order.restaurantId,
+        orderId: order.id,
+        billNumber: `BILL-${Date.now()}`,
+        subtotal: order.totalAmount - order.taxAmount - order.discountAmount,
+        discountAmount: order.discountAmount,
+        taxAmount: order.taxAmount,
+        totalAmount: order.finalAmount,
+        paymentStatus: "PAID",
+        paidAmount: amount,
+      },
+    });
+
     // Create payment record
     const payment = await prisma.payment.create({
       data: {
+        restaurantId: order.restaurantId,
         orderId,
+        billId: bill.id,
         amount,
         mode: paymentMode,
         transactionRef,
@@ -60,7 +77,7 @@ export async function POST(req: NextRequest) {
     });
 
     // Determine final payment status and update order
-    const paymentStatus = paymentMode === "CREDIT" ? "PENDING" : "COMPLETED";
+    const paymentStatus = paymentMode === "CREDIT" ? "PARTIAL" : "PAID";
 
     const updatedOrder = await prisma.order.update({
       where: { id: orderId },
@@ -90,7 +107,6 @@ export async function POST(req: NextRequest) {
         where: { id: order.tableId },
         data: {
           status: "VACANT",
-          currentOrderId: null,
         },
       });
     }

@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db/prisma";
 import { broadcastOrderUpdated } from "@/lib/websocket/socket";
+import { createSuccessResponse } from "@/lib/utils/api";
 import { NextRequest, NextResponse } from "next/server";
 
 interface UpdateItemRequest {
@@ -16,10 +17,10 @@ interface UpdateItemRequest {
 
 export async function PUT(
   req: NextRequest,
-  { params }: { params: { orderId: string } }
+  { params }: { params: Promise<{ orderId: string }> },
 ) {
   try {
-    const { orderId } = params;
+    const { orderId } = await params;
     const body: UpdateItemRequest = await req.json();
 
     // Get the order
@@ -29,24 +30,21 @@ export async function PUT(
     });
 
     if (!order) {
-      return NextResponse.json(
-        { error: "Order not found" },
-        { status: 404 }
-      );
+      return NextResponse.json({ error: "Order not found" }, { status: 404 });
     }
 
     // Only allow modifications on DRAFT or PLACED orders
     if (order.status !== "DRAFT" && order.status !== "PLACED") {
       return NextResponse.json(
         { error: `Cannot modify order with status: ${order.status}` },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
     if (body.action === "add" && body.item) {
       // Add or update item
       const existingItem = order.items.find(
-        (i) => i.menuItemId === body.item!.menuItemId
+        (i) => i.menuItemId === body.item!.menuItemId,
       );
 
       if (existingItem) {
@@ -70,14 +68,15 @@ export async function PUT(
           },
         });
       }
-    } else if (body.action === "update" && body.itemId && body.quantity !== undefined) {
+    } else if (
+      body.action === "update" &&
+      body.itemId &&
+      body.quantity !== undefined
+    ) {
       // Update item quantity
       const item = order.items.find((i) => i.id === body.itemId);
       if (!item) {
-        return NextResponse.json(
-          { error: "Item not found" },
-          { status: 404 }
-        );
+        return NextResponse.json({ error: "Item not found" }, { status: 404 });
       }
 
       if (body.quantity <= 0) {
@@ -95,10 +94,7 @@ export async function PUT(
       // Remove item
       const item = order.items.find((i) => i.id === body.itemId);
       if (!item) {
-        return NextResponse.json(
-          { error: "Item not found" },
-          { status: 404 }
-        );
+        return NextResponse.json({ error: "Item not found" }, { status: 404 });
       }
 
       await prisma.orderItem.delete({
@@ -111,7 +107,10 @@ export async function PUT(
       where: { orderId },
     });
 
-    const subtotal = updatedItems.reduce((sum, item) => sum + (item.basePrice * item.quantity), 0);
+    const subtotal = updatedItems.reduce(
+      (sum, item) => sum + item.basePrice * item.quantity,
+      0,
+    );
     const cgst = subtotal * 0.025;
     const sgst = subtotal * 0.025;
     const totalTax = cgst + sgst;
@@ -146,32 +145,31 @@ export async function PUT(
       timestamp: new Date(),
     });
 
-    return NextResponse.json({
-      message: "Order items updated",
-      order: updatedOrder,
-    });
+    return NextResponse.json(
+      createSuccessResponse(updatedOrder, "Order items updated"),
+    );
   } catch (error) {
     console.error("[UPDATE_ITEMS_ERROR]", error);
     return NextResponse.json(
       { error: "Failed to update order items" },
-      { status: 500 }
+      { status: 500 },
     );
   }
 }
 
 export async function DELETE(
   req: NextRequest,
-  { params }: { params: { orderId: string } }
+  { params }: { params: Promise<{ orderId: string }> },
 ) {
   try {
-    const { orderId } = params;
+    const { orderId } = await params;
     const { searchParams } = new URL(req.url);
     const itemId = searchParams.get("itemId");
 
     if (!itemId) {
       return NextResponse.json(
         { error: "itemId query parameter is required" },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
@@ -182,26 +180,20 @@ export async function DELETE(
     });
 
     if (!order) {
-      return NextResponse.json(
-        { error: "Order not found" },
-        { status: 404 }
-      );
+      return NextResponse.json({ error: "Order not found" }, { status: 404 });
     }
 
     // Only allow modifications on DRAFT or PLACED orders
     if (order.status !== "DRAFT" && order.status !== "PLACED") {
       return NextResponse.json(
         { error: `Cannot modify order with status: ${order.status}` },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
     const item = order.items.find((i) => i.id === itemId);
     if (!item) {
-      return NextResponse.json(
-        { error: "Item not found" },
-        { status: 404 }
-      );
+      return NextResponse.json({ error: "Item not found" }, { status: 404 });
     }
 
     // Delete the item (cascades to variations)
@@ -214,7 +206,10 @@ export async function DELETE(
       where: { orderId },
     });
 
-    const subtotal = updatedItems.reduce((sum, item) => sum + (item.basePrice * item.quantity), 0);
+    const subtotal = updatedItems.reduce(
+      (sum, item) => sum + item.basePrice * item.quantity,
+      0,
+    );
     const cgst = subtotal * 0.025;
     const sgst = subtotal * 0.025;
     const totalTax = cgst + sgst;
@@ -249,15 +244,14 @@ export async function DELETE(
       timestamp: new Date(),
     });
 
-    return NextResponse.json({
-      message: "Item deleted successfully",
-      order: updatedOrder,
-    });
+    return NextResponse.json(
+      createSuccessResponse(updatedOrder, "Item deleted successfully"),
+    );
   } catch (error) {
     console.error("[DELETE_ITEM_ERROR]", error);
     return NextResponse.json(
       { error: "Failed to delete item" },
-      { status: 500 }
+      { status: 500 },
     );
   }
 }

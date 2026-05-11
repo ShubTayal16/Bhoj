@@ -13,12 +13,13 @@ function AppProviders({ children }: { children: React.ReactNode }) {
   );
 
   // Phase 4: Initialize restaurant ID and WebSocket listeners on mount
+  // Only depend on restaurantId - Zustand functions are stable references
   useEffect(() => {
     if (restaurantId) {
       setRestaurantId(restaurantId);
       initializeWebSocketListeners(restaurantId);
     }
-  }, [restaurantId, setRestaurantId, initializeWebSocketListeners]);
+  }, [restaurantId]);
 
   if (!restaurantId) {
     // If no restaurant ID, just render children (handles login page case)

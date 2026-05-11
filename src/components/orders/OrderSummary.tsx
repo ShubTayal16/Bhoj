@@ -32,22 +32,37 @@ export const OrderSummary: React.FC<OrderSummaryProps> = ({
   const [editValue, setEditValue] = useState<string>("");
   const inputRef = useRef<HTMLInputElement>(null);
   const timeoutRef = useRef<NodeJS.Timeout | null>(null);
-  const editingItemIdRef = useRef<string | null>(null);
-  const editValueRef = useRef<string>("");
 
-  // Update refs when state changes
+  // Combined effect: handle focus on edit mode and auto-apply with debounce
   useEffect(() => {
-    editingItemIdRef.current = editingItemId;
-    editValueRef.current = editValue;
+    if (editingItemId) {
+      // Focus input when entering edit mode
+      inputRef.current?.focus();
+      inputRef.current?.select();
+
+      // Set auto-apply timeout if there's a value
+      if (editValue) {
+        timeoutRef.current = setTimeout(() => {
+          applyQuantityChange();
+        }, 2000);
+      }
+    }
+
+    // Cleanup: clear timeout
+    return () => {
+      if (timeoutRef.current) {
+        clearTimeout(timeoutRef.current);
+      }
+    };
   }, [editingItemId, editValue]);
 
-  const applyQuantityChange = useCallback(() => {
-    if (editingItemIdRef.current && editValueRef.current) {
-      const newQuantity = parseFloat(editValueRef.current);
+  const applyQuantityChange = () => {
+    if (editingItemId && editValue) {
+      const newQuantity = parseFloat(editValue);
 
       // Validate: must be positive number
       if (!isNaN(newQuantity) && newQuantity > 0) {
-        onUpdateQuantity(editingItemIdRef.current, newQuantity);
+        onUpdateQuantity(editingItemId, newQuantity);
       }
     }
 
@@ -60,8 +75,7 @@ export const OrderSummary: React.FC<OrderSummaryProps> = ({
       clearTimeout(timeoutRef.current);
       timeoutRef.current = null;
     }
-  }, [onUpdateQuantity]);
-
+  };
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter") {
       e.preventDefault();
@@ -83,14 +97,10 @@ export const OrderSummary: React.FC<OrderSummaryProps> = ({
     if (value === "" || /^\d*\.?\d*$/.test(value)) {
       setEditValue(value);
 
-      // Clear previous timeout and set new one
+      // Clear previous timeout
       if (timeoutRef.current) {
         clearTimeout(timeoutRef.current);
       }
-
-      timeoutRef.current = setTimeout(() => {
-        applyQuantityChange();
-      }, 2000);
     }
   };
 
@@ -99,28 +109,6 @@ export const OrderSummary: React.FC<OrderSummaryProps> = ({
     setEditValue(currentQuantity.toString());
   };
 
-  // Auto-apply after 2 seconds
-  useEffect(() => {
-    if (editingItemId && editValue) {
-      timeoutRef.current = setTimeout(() => {
-        applyQuantityChange();
-      }, 2000);
-    }
-
-    return () => {
-      if (timeoutRef.current) {
-        clearTimeout(timeoutRef.current);
-      }
-    };
-  }, [editingItemId, editValue, applyQuantityChange]);
-
-  // Focus input when entering edit mode
-  useEffect(() => {
-    if (editingItemId && inputRef.current) {
-      inputRef.current.focus();
-      inputRef.current.select();
-    }
-  }, [editingItemId]);
   return (
     <div className="flex-3 bg-indigo-50 border-l border-indigo-200 flex flex-col h-full">
       {/* Header - Phase 4: Add auto-save status */}
@@ -164,6 +152,7 @@ export const OrderSummary: React.FC<OrderSummaryProps> = ({
                 key={item.id}
                 className="bg-white p-3 rounded-lg border border-indigo-200 hover:shadow-sm transition-shadow"
               >
+                {item.id}
                 <div className="flex items-start justify-between mb-2">
                   <h4 className="font-medium text-indigo-950 text-sm">
                     {item.menuItemName}

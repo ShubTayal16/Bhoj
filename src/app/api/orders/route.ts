@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
 import { createSuccessResponse, createErrorResponse } from "@/lib/utils/api";
+import { OrderStatus, OrderType } from "@/generated/edge";
 
 export async function GET(req: NextRequest) {
   try {
     const restaurantId = req.nextUrl.searchParams.get("restaurantId");
     const tableId = req.nextUrl.searchParams.get("tableId");
     const status = req.nextUrl.searchParams.get("status");
-    const paymentPending = req.nextUrl.searchParams.get("paymentPending");
 
     if (!restaurantId) {
       return NextResponse.json(
@@ -16,14 +16,12 @@ export async function GET(req: NextRequest) {
       );
     }
 
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const where: any = { restaurantId };
     if (tableId) where.tableId = tableId;
-    if (status) where.status = status;
-    
-    // Filter for orders pending settlement (COMPLETED but payment not settled)
-    if (paymentPending === "true") {
-      where.status = "COMPLETED";
-      where.paymentStatus = "PENDING";
+    if (status) {
+      const statusArray = Array.isArray(status) ? status : status.split(",");
+      where.status = { in: statusArray };
     }
 
     const orders = await prisma.order.findMany({
@@ -35,7 +33,6 @@ export async function GET(req: NextRequest) {
           },
         },
         payments: true,
-        table: true,
       },
       orderBy: { createdAt: "desc" },
     });
@@ -52,29 +49,27 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json();
-    const {
-      restaurantId,
-      tableId,
-      type = "DINE_IN",
-      items = [],
-      customerName,
-      customerMobile,
-      customerAddress,
-      specialInstructions,
-      notes,
-      subtotal = 0,
-      cgst = 0,
-      sgst = 0,
-      serviceCharge = 0,
-      discountAmount = 0,
-      totalAmount = 0,
-      status = "INITIATED",
-    } = body;
+    const body = (await req.json()) as Record<string, unknown>;
+    const restaurantId = body.restaurantId as string | undefined;
+    const tableId = body.tableId as string | undefined;
+    const type = (body.type as OrderType) ?? ("DINE_IN" as OrderType);
+    const items =
+      (body.items as Array<Record<string, unknown>> | undefined) ?? [];
+    const customerName = body.customerName as string | undefined;
+    const customerMobile = body.customerMobile as string | undefined;
+    const customerAddress = body.customerAddress as string | undefined;
+    const specialInstructions = body.specialInstructions as string | undefined;
+    const notes = body.notes as string | undefined;
+    const subtotal = (body.subtotal as number) ?? 0;
+    const cgst = (body.cgst as number) ?? 0;
+    const sgst = (body.sgst as number) ?? 0;
+    const discountAmount = (body.discountAmount as number) ?? 0;
+    const totalAmount = (body.totalAmount as number) ?? 0;
+    const status = (body.status as OrderStatus) ?? "DRAFT";
 
-    if (!restaurantId || !items.length) {
+    if (!restaurantId) {
       return NextResponse.json(
-        createErrorResponse(400, "restaurantId and items are required"),
+        createErrorResponse(400, "restaurantId is required"),
         { status: 400 },
       );
     }
@@ -104,13 +99,16 @@ export async function POST(req: NextRequest) {
 
         // Create order items
         items: {
-          create: items.map((item: any) => ({
-            menuItemId: item.menuItemId,
-            quantity: item.quantity,
-            basePrice: item.basePrice,
-            specialInstructions: item.specialInstructions,
-            status: "PENDING",
-          })),
+          create: items.map((item) => {
+            const orderItem = item as Record<string, unknown>;
+            return {
+              menuItemId: orderItem.menuItemId as string,
+              quantity: (orderItem.quantity as number) || 0,
+              basePrice: (orderItem.basePrice as number) || 0,
+              specialInstructions: orderItem.specialInstructions as string,
+              status: "PENDING",
+            };
+          }),
         },
       },
       include: {
@@ -128,7 +126,6 @@ export async function POST(req: NextRequest) {
         where: { id: tableId },
         data: {
           status: "OCCUPIED",
-          currentOrderId: order.id,
         },
       });
     }
@@ -149,7 +146,7 @@ export async function POST(req: NextRequest) {
 export async function PUT(req: NextRequest) {
   try {
     const body = await req.json();
-    const { orderId, status, items, specialInstructions, notes } = body;
+    const { orderId, status, specialInstructions, notes } = body;
 
     if (!orderId) {
       return NextResponse.json(

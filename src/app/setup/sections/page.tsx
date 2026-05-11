@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import axios from "axios";
+import apiClient from "@/lib/utils/apiClient";
 import { useRouter } from "next/navigation";
 import { useAuthStore } from "@/store/auth";
 import { useRestaurantStore } from "@/store/restaurant";
@@ -42,7 +42,7 @@ export default function SectionsPage() {
       try {
         setIsLoading(true);
         setError(null);
-        const { data } = await axios.get("/api/sections", {
+        const { data } = await apiClient.get("/api/sections", {
           params: { restaurantId: restaurant.id },
         });
 
@@ -68,7 +68,7 @@ export default function SectionsPage() {
 
     try {
       setFormError(null);
-      const { data } = await axios.post("/api/sections", {
+      const { data } = await apiClient.post("/api/sections", {
         restaurantId: restaurant.id,
         name,
       });
@@ -91,7 +91,7 @@ export default function SectionsPage() {
 
     try {
       setFormError(null);
-      const { data } = await axios.put("/api/sections", {
+      const { data } = await apiClient.put("/api/sections", {
         sectionId: editingSection.id,
         name,
       });
@@ -116,7 +116,7 @@ export default function SectionsPage() {
 
     try {
       setError(null);
-      const { data } = await axios.delete("/api/sections", {
+      const { data } = await apiClient.delete("/api/sections", {
         data: { sectionId },
       });
 

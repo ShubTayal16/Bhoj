@@ -135,7 +135,8 @@ export const OrderStatus: {
   READY: 'READY',
   SERVED: 'SERVED',
   COMPLETED: 'COMPLETED',
-  CANCELLED: 'CANCELLED'
+  CANCELLED: 'CANCELLED',
+  SAVED: 'SAVED'
 };
 
 export type OrderStatus = (typeof OrderStatus)[keyof typeof OrderStatus]

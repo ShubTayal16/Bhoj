@@ -111,6 +111,7 @@ export interface MenuItemVariation {
 
 // ==================== Order Types ====================
 export interface OrderItemDetail {
+  id: string; // Unique identifier for this order item (can be a UUID or database ID)
   menuItemId: string;
   menuItemName: string;
   quantity: number;

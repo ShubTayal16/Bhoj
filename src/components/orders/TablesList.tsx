@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import axios from "axios";
+import apiClient from "@/lib/utils/apiClient";
 import { Users, ChefHat } from "lucide-react";
 import { useOrderStore } from "@/store/order"; // Phase 4: Import order store
 
@@ -45,7 +45,7 @@ export const TablesList: React.FC<TablesListProps> = ({
       try {
         setLoading(true);
         setError(null);
-        const { data } = await axios.get("/api/tables", {
+        const { data } = await apiClient.get("/api/tables", {
           params: { restaurantId },
         });
 

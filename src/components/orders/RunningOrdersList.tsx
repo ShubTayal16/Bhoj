@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import axios from "axios";
+import apiClient from "@/lib/utils/apiClient";
 import { Clock, ChefHat, Check } from "lucide-react";
 
 interface RunningOrder {
@@ -34,10 +34,10 @@ export const RunningOrdersList: React.FC<RunningOrdersListProps> = ({
       try {
         setLoading(true);
         setError(null);
-        const { data } = await axios.get("/api/orders", {
+        const { data } = await apiClient.get("/api/orders", {
           params: {
             restaurantId,
-            status: "INITIATED,PENDING,CONFIRMED",
+            status: ["INITIATED", "PENDING", "CONFIRMED"],
           },
         });
 

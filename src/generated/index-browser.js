@@ -413,7 +413,8 @@ exports.OrderStatus = exports.$Enums.OrderStatus = {
   READY: 'READY',
   SERVED: 'SERVED',
   COMPLETED: 'COMPLETED',
-  CANCELLED: 'CANCELLED'
+  CANCELLED: 'CANCELLED',
+  SAVED: 'SAVED'
 };
 
 exports.OrderPaymentStatus = exports.$Enums.OrderPaymentStatus = {

@@ -13,7 +13,6 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { TablesList } from "@/components/orders/TablesList";
 
 export default function Dashboard() {
   const router = useRouter();
@@ -32,6 +31,10 @@ export default function Dashboard() {
   const handleLogout = () => {
     logout();
     router.push("/");
+  };
+
+  const onTakeOrders = () => {
+    router.push("/orders/manage");
   };
 
   if (loading) {
@@ -148,7 +151,7 @@ export default function Dashboard() {
                 be automatically saved every 10 seconds.
               </p>
               <Button
-                onClick={() => setShowTablesList(true)}
+                onClick={onTakeOrders}
                 className="w-full md:w-auto bg-indigo-600 hover:bg-indigo-700 text-white text-lg py-6"
               >
                 Select Table & Take Orders →
@@ -281,14 +284,6 @@ export default function Dashboard() {
             </CardContent>
           </Card>
         </div>
-
-        {/* Tables List Modal */}
-        <TablesList
-          restaurantId={user?.restaurantId || ""}
-          onTableSelect={handleTableSelect}
-          isOpen={showTablesList}
-          onClose={() => setShowTablesList(false)}
-        />
       </main>
     </div>
   );

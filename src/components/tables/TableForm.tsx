@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { TableInfo } from "@/types";
-import axios from "axios";
+import apiClient from "@/lib/utils/apiClient";
 
 interface TableFormProps {
   table: TableInfo;
@@ -21,7 +21,7 @@ export function TableForm({ table, onSuccess, onCancel }: TableFormProps) {
     setError("");
 
     try {
-      await axios.put("/api/tables", {
+      await apiClient.put("/api/tables", {
         tableId: table.id,
         seatingCapacity: parseInt(seatingCapacity.toString()),
       });

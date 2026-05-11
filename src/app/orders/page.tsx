@@ -1,13 +1,25 @@
 "use client";
 
-import React, { useEffect, useState, Suspense } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  Suspense,
+} from "react";
+import { useSearchParams, useRouter } from "next/navigation";
 import { useAuthStore } from "@/store/auth";
 import { useRestaurantStore } from "@/store/restaurant";
 import { useMenuStore } from "@/store/menu";
-import { useOrderStore } from "@/store/order";
-import { MenuItem } from "@/types";
-import { useSearchParams } from "next/navigation";
-import axios from "axios";
+import {
+  useOrderStore,
+  calculateTaxBreakdown,
+  CustomerDetails,
+  OrderDetails,
+} from "@/store/order";
+import { MenuItem, OrderItemDetail } from "@/types";
+import apiClient from "@/lib/utils/apiClient";
+
 import { CategorySidebar } from "@/components/orders/CategorySidebar";
 import { OrderSummary } from "@/components/orders/OrderSummary";
 import { OrderSummaryActions } from "@/components/orders/OrderSummaryActions";
@@ -17,160 +29,347 @@ import {
 } from "@/components/orders/SettlementModal";
 import { BillTemplate } from "@/components/orders/BillTemplate";
 import { KOTTemplate } from "@/components/orders/KOTTemplate";
-import { RunningOrdersList } from "@/components/orders/RunningOrdersList";
-import { Phone, MapPin, X, ChefHat, Edit } from "lucide-react";
+import { Phone, MapPin, X, ChefHat, Edit, ArrowLeft } from "lucide-react";
 
 function OrdersPageContent() {
   const searchParams = useSearchParams();
+  const router = useRouter();
   const { user } = useAuthStore();
   const { restaurant } = useRestaurantStore();
   const { categories, items, fetchCategories, fetchItems } = useMenuStore();
   const {
-    currentOrderId,
-    addItem,
-    updateItem,
-    removeItem,
-    setCustomerDetails,
-    setServiceCharge,
-    setDiscount,
-    getOrderDetails,
-    createOrderInStore,
-    linkBackendOrderId,
-    setCurrentOrderId,
-    cancelOrder,
+    setPersistedOrderId,
+    removePersistedOrderId,
+    setRunningOrder,
+    removeRunningOrder,
   } = useOrderStore();
 
+  const tableId = searchParams?.get("tableId");
+  const orderIdParam = searchParams?.get("orderId");
+
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
+  const [order, setOrder] = useState<OrderDetails | null>(null);
+  const [localOrderId, setLocalOrderId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const tableId = searchParams?.get("tableId") as string | null;
   const [tableName, setTableName] = useState<string>("");
   const [showCustomerDetails, setShowCustomerDetails] = useState(false);
   const [showSettlement, setShowSettlement] = useState(false);
   const [showBillModal, setShowBillModal] = useState(false);
   const [showKOTModal, setShowKOTModal] = useState(false);
   const [lastOrderNumber, setLastOrderNumber] = useState<string>("");
-  const [backendOrderId, setBackendOrderId] = useState<string | null>(null); // Track backend order ID
-  const [formData, setFormData] = useState({
+  const [formData, setFormData] = useState<CustomerDetails>({
     name: "",
     mobile: "",
     address: "",
   });
+  const [customerDetails, setCustomerDetails] = useState<CustomerDetails>({});
+  const [serviceCharge, setServiceCharge] = useState(0);
+  const [discount, setDiscount] = useState(0);
+  const [, setIsSaving] = useState(false);
 
-  // Load menu data
+  const menuItemById = useMemo(
+    () => new Map(items.map((item) => [item.id, item])),
+    [items],
+  );
+
   useEffect(() => {
-    if (!user) return;
+    if (!tableId) {
+      setError("No table selected");
+      return;
+    }
+    setTableName(`Table ${tableId}`);
 
-    const loadData = async () => {
-      try {
-        setError(null);
-        await Promise.all([
-          fetchCategories(user.restaurantId),
-          fetchItems(user.restaurantId),
-        ]);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to load menu");
-      }
-    };
+    if (categories.length === 0 && user?.restaurantId) {
+      fetchCategories(user.restaurantId);
+      fetchItems(user.restaurantId);
+    }
+  }, []);
 
-    loadData();
-  }, [user, fetchCategories, fetchItems]);
-
-  // Load table info and initialize local order
   useEffect(() => {
-    if (!tableId || !user) return;
+    if (!orderIdParam) {
+      return;
+    }
 
-    const initializeOrder = async () => {
+    fetchOrder(orderIdParam);
+  }, [orderIdParam]);
+
+  const mapApiOrderToOrderDetails = useCallback(
+    (apiOrder: any): OrderDetails => {
+      const mappedItems: OrderItemDetail[] = (apiOrder.items || []).map(
+        (item: any) => {
+          const menuItem = menuItemById.get(item.menuItemId as string);
+          const basePrice = (item.basePrice as number) || 0;
+          const quantity = (item.quantity as number) || 0;
+          const variationItems = item.variations || [];
+          return {
+            id: item.id,
+            menuItemId: item.menuItemId as string,
+            menuItemName: menuItem?.name as string,
+            quantity,
+            basePrice,
+            totalPrice: basePrice * quantity,
+            specialInstructions: (item.specialInstructions as string) || "",
+            notes: (item.notes as string) || "",
+            variations:
+              variationItems.map((variation: any) => ({
+                id: variation.variationId as string,
+                name: variation.name as string,
+                value: variation.value as string,
+                additionalPrice: variation.additionalPrice as number,
+              })) || [],
+          };
+        },
+      );
+
+      const subtotal = mappedItems.reduce(
+        (sum, item) => sum + item.totalPrice,
+        0,
+      );
+
+      const serviceChargeValue = apiOrder.serviceCharge || 0;
+      const discountAmountValue = apiOrder.discountAmount || 0;
+      const tax = calculateTaxBreakdown(
+        subtotal,
+        serviceChargeValue,
+        discountAmountValue,
+      );
+
+      return {
+        id: apiOrder.id,
+        orderNumber: apiOrder.orderId,
+        tableId: apiOrder.tableId,
+        restaurantId: apiOrder.restaurantId,
+        status: apiOrder.status,
+        items: mappedItems,
+        customerDetails: {
+          name: apiOrder.customerName,
+          mobile: apiOrder.customerMobile,
+          address: apiOrder.customerAddress,
+        },
+        serviceCharge: serviceChargeValue,
+        discountAmount: discountAmountValue,
+        tax,
+      };
+    },
+    [menuItemById],
+  );
+
+  const fetchOrder = useCallback(
+    async (orderId: string) => {
+      setError(null);
+
       try {
-        // Load table info
-        const { data } = await axios.get("/api/tables", {
-          params: { restaurantId: user.restaurantId, tableId },
-        });
-
-        if (data.data && Array.isArray(data.data) && data.data.length > 0) {
-          setTableName(`Table #${data.data[0].tableNumber}`);
+        const { data } = await apiClient.get(`/api/orders/${orderId}`);
+        if (!data.success) {
+          throw new Error(data.error || "Failed to load order");
         }
 
-        // Initialize local order if not already exists
-        if (!currentOrderId) {
-          const localOrderId = await createOrderInStore(
-            tableId,
-            user.restaurantId,
-          );
-          setCurrentOrderId(localOrderId);
+        const orderDetails = mapApiOrderToOrderDetails(data.data);
+        setOrder(orderDetails);
+        setLocalOrderId(orderDetails.id);
+        setCustomerDetails(orderDetails.customerDetails || {});
+        setServiceCharge(orderDetails.serviceCharge || 0);
+        setDiscount(orderDetails.discountAmount || 0);
+        setLastOrderNumber(orderDetails.orderNumber || "");
+        setRunningOrder(orderDetails);
+        if (tableId) {
+          setPersistedOrderId(tableId, orderDetails.id);
         }
       } catch (err) {
-        console.error("Failed to initialize order:", err);
-        setError(
-          err instanceof Error ? err.message : "Failed to initialize order",
-        );
+        setError(err instanceof Error ? err.message : "Failed to load order");
       }
-    };
+    },
+    [mapApiOrderToOrderDetails, setPersistedOrderId, setRunningOrder, tableId],
+  );
 
-    initializeOrder();
-  }, [tableId, user, currentOrderId, createOrderInStore, setCurrentOrderId]);
-
-  const handleAddItem = (item: MenuItem) => {
-    addItem({
-      menuItemId: item.id,
-      menuItemName: item.name,
-      quantity: 1,
-      basePrice: item.price,
-      totalPrice: item.price,
-      variations: [],
-    });
+  const clearLocalOrder = () => {
+    setOrder(null);
+    setLocalOrderId(null);
+    setCustomerDetails({});
+    setFormData({ name: "", mobile: "", address: "" });
+    setServiceCharge(0);
+    setDiscount(0);
+    setLastOrderNumber("");
   };
 
-  // Helper: Ensure order exists in backend. Call before any backend operations.
-  const ensureOrderInBackend = async (): Promise<string> => {
-    if (backendOrderId) {
-      return backendOrderId; // Already created in backend
+  const createDraftOrder = async (): Promise<OrderDetails> => {
+    if (!user?.restaurantId || !tableId) {
+      throw new Error("Missing restaurant or table details");
+    }
+
+    const { data } = await apiClient.post("/api/orders", {
+      restaurantId: user.restaurantId,
+      tableId,
+      type: "DINE_IN",
+      items: [],
+      status: "DRAFT",
+      customerName: customerDetails.name,
+      customerMobile: customerDetails.mobile,
+      customerAddress: customerDetails.address,
+    });
+
+    if (!data.success) {
+      throw new Error(data.error || "Failed to create draft order");
+    }
+
+    const orderDetails = mapApiOrderToOrderDetails(data.data);
+    setOrder(orderDetails);
+    setLocalOrderId(orderDetails.id);
+    setPersistedOrderId(tableId, orderDetails.id);
+    setRunningOrder(orderDetails);
+    return orderDetails;
+  };
+
+  const ensureOrderId = async () => {
+    if (localOrderId) {
+      return localOrderId;
+    }
+
+    const createdOrder = await createDraftOrder();
+    return createdOrder.id;
+  };
+
+  const updateLocalOrder = (updatedOrder: OrderDetails) => {
+    setOrder(updatedOrder);
+    setRunningOrder(updatedOrder);
+    if (tableId) {
+      setPersistedOrderId(tableId, updatedOrder.id);
+    }
+  };
+
+  const handleAddItem = async (menuItem: MenuItem) => {
+    if (!tableId) {
+      setError("No table selected");
+      return;
     }
 
     try {
-      if (!user || !tableId || !currentOrderId) {
-        throw new Error("Missing required information");
-      }
+      setError(null);
+      setIsSaving(true);
+      const orderId = await ensureOrderId();
 
-      const orderDetails = getOrderDetails();
-      if (!orderDetails) {
-        throw new Error("Order not found in store");
-      }
-
-      // Create order in backend
-      const { data } = await axios.post("/api/orders", {
-        restaurantId: user?.restaurantId,
-        tableId,
-        type: "DINE_IN",
-        items: orderDetails.items,
-        customerName: orderDetails.customerDetails?.name,
-        customerMobile: orderDetails.customerDetails?.mobile,
-        customerAddress: orderDetails.customerDetails?.address,
-        subtotal: orderDetails.tax.subtotal,
-        cgst: orderDetails.tax.cgst,
-        sgst: orderDetails.tax.sgst,
-        serviceCharge: orderDetails.serviceCharge,
-        discountAmount: orderDetails.discountAmount,
-        totalAmount: orderDetails.tax.finalAmount,
-        status: "INITIATED",
+      const { data } = await apiClient.put(`/api/orders/${orderId}/items`, {
+        action: "add",
+        item: {
+          menuItemId: menuItem.id,
+          quantity: 1,
+          basePrice: menuItem.price,
+          specialInstructions: "",
+          notes: "",
+        },
       });
 
       if (!data.success) {
-        throw new Error(data.error || "Failed to create order");
+        throw new Error(data.error || "Failed to add item");
       }
 
-      const newBackendOrderId = data.data.id;
-      setBackendOrderId(newBackendOrderId);
-      linkBackendOrderId(currentOrderId, newBackendOrderId);
-
-      return newBackendOrderId;
+      const updatedOrder = mapApiOrderToOrderDetails(data.data);
+      updateLocalOrder(updatedOrder);
     } catch (err) {
-      const errorMsg =
-        err instanceof Error
-          ? err.message
-          : "Failed to create order in backend";
-      setError(errorMsg);
-      throw err;
+      setError(err instanceof Error ? err.message : "Failed to add item");
+    } finally {
+      setIsSaving(false);
     }
+  };
+
+  const findOrderItem = (orderItemId: string) =>
+    order?.items.find((item) => item.id === orderItemId);
+
+  const handleUpdateQuantity = async (
+    orderItemId: string,
+    quantity: number,
+  ) => {
+    if (!order || quantity <= 0) {
+      return handleRemoveItem(orderItemId);
+    }
+
+    const existingItem = findOrderItem(orderItemId);
+    if (!existingItem || !localOrderId) {
+      return;
+    }
+
+    try {
+      setError(null);
+      setIsSaving(true);
+
+      const { data } = await apiClient.put(
+        `/api/orders/${localOrderId}/items`,
+        {
+          action: "update",
+          itemId: existingItem.id,
+          quantity,
+        },
+      );
+
+      if (!data.success) {
+        throw new Error(data.error || "Failed to update item quantity");
+      }
+
+      const updatedOrder = mapApiOrderToOrderDetails(data.data);
+      updateLocalOrder(updatedOrder);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to update item quantity",
+      );
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleRemoveItem = async (orderItemId: string) => {
+    if (!order || !localOrderId) {
+      return;
+    }
+
+    const existingItem = findOrderItem(orderItemId);
+    if (!existingItem) {
+      return;
+    }
+
+    try {
+      setError(null);
+      setIsSaving(true);
+
+      const { data } = await apiClient.put(
+        `/api/orders/${localOrderId}/items`,
+        {
+          action: "remove",
+          itemId: existingItem.id,
+        },
+      );
+
+      if (!data.success) {
+        throw new Error(data.error || "Failed to remove item");
+      }
+
+      const updatedOrder = mapApiOrderToOrderDetails(data.data);
+      updateLocalOrder(updatedOrder);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to remove item");
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const patchOrderStatus = async (status: string) => {
+    if (!localOrderId) {
+      throw new Error("No order exists to update");
+    }
+
+    const { data } = await apiClient.patch(`/api/orders/${localOrderId}`, {
+      status,
+      customerName: customerDetails.name,
+      customerMobile: customerDetails.mobile,
+      customerAddress: customerDetails.address,
+    });
+
+    if (!data.success) {
+      throw new Error(data.error || "Failed to update order");
+    }
+
+    const orderDetails = mapApiOrderToOrderDetails(data.data);
+    updateLocalOrder(orderDetails);
+    return orderDetails;
   };
 
   const handleCustomerDetailsSubmit = () => {
@@ -180,74 +379,72 @@ function OrdersPageContent() {
       address: formData.address,
     });
     setShowCustomerDetails(false);
+  };
 
-    // Trigger backend order creation if not already created
-    if (!backendOrderId) {
-      ensureOrderInBackend().catch((err) => {
-        console.error("Failed to create backend order:", err);
-      });
+  const handleSaveOrder = async () => {
+    if (!order?.items.length) {
+      setError("Add at least one item before saving");
+      return;
+    }
+
+    try {
+      setError(null);
+      setIsSaving(true);
+
+      const updatedOrder = await patchOrderStatus("SAVED");
+      setLastOrderNumber(updatedOrder.orderNumber || "");
+      alert("Order saved successfully");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to save order");
+    } finally {
+      setIsSaving(false);
     }
   };
 
   const handleSendKOT = async () => {
+    if (!order?.items.length) {
+      setError("Add at least one item before sending KOT");
+      return;
+    }
+
     try {
-      await ensureOrderInBackend();
-      const orderDetails = getOrderDetails();
+      setError(null);
+      setIsSaving(true);
 
-      if (!orderDetails) {
-        setError("Order details not found");
-        return;
-      }
-
-      // Order already exists, just fetch it to display
-      if (!user) {
-        setError("User not logged in");
-        return;
-      }
-
-      const { data } = await axios.get("/api/orders", {
-        params: { restaurantId: user.restaurantId, tableId },
-      });
-
-      if (
-        data.success &&
-        data.data &&
-        Array.isArray(data.data) &&
-        data.data.length > 0
-      ) {
-        setLastOrderNumber(data.data[0].orderId);
-        setShowKOTModal(true);
-      } else {
-        setError("Failed to fetch order");
-      }
+      const updatedOrder = await patchOrderStatus("PLACED");
+      setLastOrderNumber(updatedOrder.orderNumber || "");
+      setShowKOTModal(true);
+      alert("KOT sent successfully");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to send KOT");
+    } finally {
+      setIsSaving(false);
     }
   };
 
-  const handleSaveOrder = async () => {
+  const handleCancelOrder = async () => {
+    if (!localOrderId) {
+      clearLocalOrder();
+      router.push("/orders/manage");
+      return;
+    }
+
     try {
-      const orderId = await ensureOrderInBackend();
-
-      // Update order status to PENDING
-      const { data } = await axios.put("/api/orders", {
-        orderId,
-        status: "PENDING",
-      });
-
-      if (data.success) {
-        setLastOrderNumber(data.data.orderId);
-        alert("Order saved!");
-      } else {
-        setError(data.error || "Failed to save order");
+      setError(null);
+      const { data } = await apiClient.delete(`/api/orders/${localOrderId}`);
+      if (!data.success) {
+        throw new Error(data.error || "Failed to cancel order");
       }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to save order");
-    }
-  };
 
-  const handlePrintBill = () => {
-    setShowBillModal(true);
+      removeRunningOrder(localOrderId);
+      if (tableId) {
+        removePersistedOrderId(tableId);
+      }
+      clearLocalOrder();
+      router.push("/orders/manage");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to cancel order");
+    }
   };
 
   const handlePrintBillFromModal = () => {
@@ -273,23 +470,30 @@ function OrdersPageContent() {
   };
 
   const handleSettleBill = async (settlementData: SettlementData) => {
+    if (!order?.items.length) {
+      setError("Add at least one item before settling the bill");
+      return;
+    }
+
     try {
-      const orderId = await ensureOrderInBackend();
-      const orderDetails = getOrderDetails();
+      setError(null);
+      setIsSaving(true);
+      const orderId = await ensureOrderId();
 
-      if (!orderDetails) {
-        setError("Order details not found");
-        return;
-      }
-
-      // Update order status to CONFIRMED before settling
-      await axios.put("/api/orders", {
-        orderId,
+      const { data } = await apiClient.patch(`/api/orders/${orderId}`, {
         status: "CONFIRMED",
+        customerName: settlementData.customerName || customerDetails.name,
+        customerMobile: settlementData.customerMobile || customerDetails.mobile,
+        customerAddress: customerDetails.address,
       });
 
-      // Settle the order
-      const { data: settlementResponse } = await axios.post(
+      if (!data.success) {
+        throw new Error(data.error || "Failed to update order for settlement");
+      }
+
+      setLastOrderNumber(data.data.orderNumber || "");
+
+      const { data: settlementResponse } = await apiClient.post(
         "/api/orders/settle",
         {
           orderId,
@@ -302,34 +506,39 @@ function OrdersPageContent() {
         },
       );
 
-      if (settlementResponse.success) {
-        setLastOrderNumber(settlementResponse.data.orderId);
-        setShowBillModal(true);
-        setShowSettlement(false);
-        // Clear the order from store after settlement
-        cancelOrder(orderId);
-        setBackendOrderId(null);
-      } else {
-        setError(settlementResponse.error || "Failed to settle bill");
+      if (!settlementResponse.success) {
+        throw new Error(settlementResponse.error || "Failed to settle bill");
       }
+
+      setShowBillModal(true);
+      clearLocalOrder();
+      setShowSettlement(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to settle bill");
+    } finally {
+      setIsSaving(false);
     }
   };
 
-  // Compute current order details
-  const orderDetails = getOrderDetails();
-  const orderItems = orderDetails?.items || [];
-  const taxBreakdown = orderDetails?.tax || {
-    subtotal: 0,
-    cgst: 0,
-    sgst: 0,
-    totalTax: 0,
-    serviceCharge: 0,
-    discount: 0,
-    finalAmount: 0,
-  };
-  const customerDetails = orderDetails?.customerDetails || {};
+  const orderItems = order?.items || [];
+
+  const taxBreakdown = order
+    ? {
+        ...order.tax,
+        serviceCharge,
+        discount,
+        finalAmount:
+          order.tax.subtotal + order.tax.totalTax + serviceCharge - discount,
+      }
+    : {
+        subtotal: 0,
+        cgst: 0,
+        sgst: 0,
+        totalTax: 0,
+        serviceCharge,
+        discount,
+        finalAmount: 0,
+      };
 
   if (!user) {
     return (
@@ -341,36 +550,39 @@ function OrdersPageContent() {
 
   return (
     <div className="flex flex-col h-screen bg-white">
-      {/* Header */}
       <div className="bg-white border-b border-indigo-200 px-6 py-2">
-        <div className="flex items-center">
+        <div className="flex items-center gap-4">
+          <button
+            onClick={() => router.push("/orders/manage")}
+            className="inline-flex items-center justify-center rounded-md border border-indigo-200 bg-indigo-50 p-2 text-indigo-700 hover:bg-indigo-100 transition-colors"
+            title="Back to manage orders"
+          >
+            <ArrowLeft size={18} />
+          </button>
           <h1 className="text-xl font-bold text-indigo-950 flex items-center gap-2">
             <ChefHat size={20} className="text-indigo-600" />
             {restaurant?.name}
           </h1>
-          {/* Customer Details Section */}
-          <div className="bg-indigo-50 border border-indigo-200 rounded-lg px-2  py-2 flex flex-grow-1 mx-4 items-center justify-between">
+          <div className="bg-indigo-50 border border-indigo-200 rounded-lg px-2 py-2 flex flex-grow-1 mx-4 items-center justify-between">
             <div className="flex items-center gap-3 flex-1">
               {customerDetails.name ? (
-                <>
-                  <div className="flex-1">
-                    <div className="text-sm font-medium text-indigo-950">
-                      {customerDetails.name}
-                    </div>
-                    <div className="flex gap-3 mt-1 text-xs text-indigo-600">
-                      {customerDetails.mobile && (
-                        <span className="flex items-center gap-1">
-                          <Phone size={12} /> {customerDetails.mobile}
-                        </span>
-                      )}
-                      {customerDetails.address && (
-                        <span className="flex items-center gap-1">
-                          <MapPin size={12} /> {customerDetails.address}
-                        </span>
-                      )}
-                    </div>
+                <div className="flex-1">
+                  <div className="text-sm font-medium text-indigo-950">
+                    {customerDetails.name}
                   </div>
-                </>
+                  <div className="flex gap-3 mt-1 text-xs text-indigo-600">
+                    {customerDetails.mobile && (
+                      <span className="flex items-center gap-1">
+                        <Phone size={12} /> {customerDetails.mobile}
+                      </span>
+                    )}
+                    {customerDetails.address && (
+                      <span className="flex items-center gap-1">
+                        <MapPin size={12} /> {customerDetails.address}
+                      </span>
+                    )}
+                  </div>
+                </div>
               ) : (
                 <p className="text-sm text-indigo-600">
                   No customer details added (Optional)
@@ -398,7 +610,6 @@ function OrdersPageContent() {
         </div>
       </div>
 
-      {/* Customer Details Modal */}
       {showCustomerDetails && (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
           <div className="bg-white rounded-lg p-6 w-96 shadow-lg">
@@ -479,7 +690,6 @@ function OrdersPageContent() {
         </div>
       )}
 
-      {/* Settlement Modal */}
       <SettlementModal
         isOpen={showSettlement}
         onClose={() => setShowSettlement(false)}
@@ -487,22 +697,12 @@ function OrdersPageContent() {
         finalAmount={taxBreakdown.finalAmount}
       />
 
-      {/* Running Orders List */}
-      {user && user.restaurantId && (
-        <RunningOrdersList
-          restaurantId={user.restaurantId}
-          currentTableId={tableId || undefined}
-        />
-      )}
-
-      {/* Error Message */}
       {error && (
         <div className="mx-6 mt-4 p-3 bg-red-50 border border-red-200 rounded-lg text-red-800 text-sm">
           {error}
         </div>
       )}
 
-      {/* Bill Modal */}
       {showBillModal && (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
           <div className="bg-white rounded-lg shadow-xl max-h-[90vh] overflow-y-auto max-w-md">
@@ -544,7 +744,6 @@ function OrdersPageContent() {
         </div>
       )}
 
-      {/* KOT Modal */}
       {showKOTModal && (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
           <div className="bg-white rounded-lg shadow-xl max-h-[90vh] overflow-y-auto max-w-sm">
@@ -584,9 +783,7 @@ function OrdersPageContent() {
         </div>
       )}
 
-      {/* Main Content */}
       <div className="flex flex-1 overflow-hidden gap-0">
-        {/* Left Sidebar - Categories */}
         <CategorySidebar
           categories={categories}
           items={items}
@@ -595,44 +792,25 @@ function OrdersPageContent() {
           onAddItem={handleAddItem}
         />
 
-        {/* Center - Menu Items */}
-        {/* <div className="flex-1 flex flex-col min-w-0 border-r border-indigo-200">
-          <div className="px-6 py-4 border-b border-indigo-200">
-            <h2 className="text-xl font-bold text-indigo-950">
-              {selectedCategory === null
-                ? "Popular Items"
-                : categories.find((c) => c.id === selectedCategory)?.name ||
-                  "Menu Items"}
-            </h2>
-          </div>
-
-          <MenuGrid
-            items={filteredItems}
-            onAddItem={handleAddItem}
-            loading={loading}
-          />
-        </div> */}
-
-        {/* Right Sidebar 1 - Current Order Items */}
         <OrderSummary
           items={orderItems.map((item) => ({
-            id: item.menuItemId,
+            id: item.id,
             menuItemId: item.menuItemId,
             menuItemName: item.menuItemName,
             quantity: item.quantity,
             basePrice: item.basePrice,
           }))}
-          onRemoveItem={removeItem}
-          onUpdateQuantity={updateItem}
+          onRemoveItem={handleRemoveItem}
+          onUpdateQuantity={handleUpdateQuantity}
         />
 
-        {/* Right Sidebar 2 - Order Summary & Actions */}
         <OrderSummaryActions
           items={orderItems}
           taxBreakdown={taxBreakdown}
           onSendKOT={handleSendKOT}
           onSaveOrder={handleSaveOrder}
-          onPrintBill={handlePrintBill}
+          onCancelOrder={handleCancelOrder}
+          onPrintBill={() => setShowBillModal(true)}
           onSettleBill={() => setShowSettlement(true)}
           onServiceChargeChange={setServiceCharge}
           onDiscountChange={setDiscount}

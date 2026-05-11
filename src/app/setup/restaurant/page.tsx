@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import axios from "axios";
+import apiClient from "@/lib/utils/apiClient";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
@@ -59,7 +59,7 @@ export default function RestaurantSetupPage() {
     setIsLoading(true);
 
     try {
-      const { data } = await axios.post("/api/restaurants", {
+      const { data } = await apiClient.post("/api/restaurants", {
         name: formData.name,
         phoneNumber: formData.phoneNumber,
         email: formData.email,

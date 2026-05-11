@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useAuthStore } from "@/store/auth";
 import { useRestaurantStore } from "@/store/restaurant";
 import { Section, TableInfo } from "@/types";
-import axios from "axios";
+import apiClient from "@/lib/utils/apiClient";
 import { TableList } from "@/components/tables/TableList";
 import { TableModal } from "@/components/tables/TableModal";
 
@@ -32,13 +32,13 @@ export default function TablesPage() {
         }
 
         // Fetch sections
-        const sectionsRes = await axios.get("/api/sections", {
+        const sectionsRes = await apiClient.get("/api/sections", {
           params: { restaurantId: user.restaurantId },
         });
         setSections(sectionsRes.data.data || []);
 
         // Fetch all tables
-        const tablesRes = await axios.get("/api/tables", {
+        const tablesRes = await apiClient.get("/api/tables", {
           params: { restaurantId: user.restaurantId },
         });
         setTables(tablesRes.data.data || []);
@@ -60,7 +60,7 @@ export default function TablesPage() {
 
   const handleTablesUpdate = async () => {
     try {
-      const tablesRes = await axios.get("/api/tables", {
+      const tablesRes = await apiClient.get("/api/tables", {
         params: { restaurantId: user?.restaurantId },
       });
       setTables(tablesRes.data.data || []);

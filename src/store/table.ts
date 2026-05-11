@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import axios from "axios";
+import apiClient from "@/lib/utils/apiClient";
 import { TableInfo, TableStatus } from "@/types";
 
 interface TableStore {
@@ -48,7 +48,7 @@ export const useTableStore = create<TableStore>((set) => ({
     try {
       const params: any = { restaurantId };
       if (sectionId) params.sectionId = sectionId;
-      const { data } = await axios.get("/api/tables", { params });
+      const { data } = await apiClient.get("/api/tables", { params });
       set({ tables: data.data || [], isLoading: false });
     } catch (error) {
       set({
@@ -69,7 +69,7 @@ export const useTableStore = create<TableStore>((set) => ({
   ) => {
     set({ isLoading: true, error: null });
     try {
-      const { data } = await axios.post("/api/tables", {
+      const { data } = await apiClient.post("/api/tables", {
         restaurantId,
         sectionId,
         tableNumber,
@@ -96,7 +96,7 @@ export const useTableStore = create<TableStore>((set) => ({
   ) => {
     set({ isLoading: true, error: null });
     try {
-      const { data } = await axios.put("/api/tables", {
+      const { data } = await apiClient.put("/api/tables", {
         tableId,
         ...(seatingCapacity !== undefined && { seatingCapacity }),
         ...(notes !== undefined && { notes }),
@@ -120,7 +120,7 @@ export const useTableStore = create<TableStore>((set) => ({
   deleteTable: async (tableId: string) => {
     set({ isLoading: true, error: null });
     try {
-      await axios.delete("/api/tables", { data: { tableId } });
+      await apiClient.delete("/api/tables", { data: { tableId } });
       set((state) => ({
         tables: state.tables.filter((table) => table.id !== tableId),
         isLoading: false,

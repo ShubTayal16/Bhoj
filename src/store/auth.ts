@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { AuthUser } from "@/types";
-import axios from "axios";
+import apiClient from "@/lib/utils/apiClient";
 
 interface AuthStore {
   user: AuthUser | null;
@@ -30,7 +30,7 @@ export const useAuthStore = create<AuthStore>()(
       login: async (email: string, password: string, restaurantId: string) => {
         set({ isLoading: true, error: null });
         try {
-          const { data } = await axios.post("/api/auth/login", {
+          const { data } = await apiClient.post("/api/auth/login", {
             email,
             password,
             restaurantId,

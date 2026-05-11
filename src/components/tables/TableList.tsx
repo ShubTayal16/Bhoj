@@ -2,7 +2,7 @@
 
 import { TableInfo, Section } from "@/types";
 import { TableCard } from "./TableCard";
-import axios from "axios";
+import apiClient from "@/lib/utils/apiClient";
 
 interface TableListProps {
   section: Section;
@@ -29,7 +29,7 @@ export function TableList({
           ? Math.max(...sectionTables.map((t) => t.tableNumber))
           : 0;
 
-      await axios.post("/api/tables", {
+      await apiClient.post("/api/tables", {
         restaurantId,
         sectionId: section.id,
         tableNumber: maxTableNumber + 1,
@@ -46,7 +46,7 @@ export function TableList({
     if (!confirm("Are you sure you want to delete this table?")) return;
 
     try {
-      await axios.delete("/api/tables", {
+      await apiClient.delete("/api/tables", {
         data: { tableId },
       });
       onTablesUpdate();

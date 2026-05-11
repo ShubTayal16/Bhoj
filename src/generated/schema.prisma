@@ -249,6 +249,7 @@ enum OrderStatus {
   SERVED
   COMPLETED
   CANCELLED
+  SAVED
 }
 
 enum OrderPaymentStatus {
